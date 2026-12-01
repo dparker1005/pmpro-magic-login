@@ -589,3 +589,63 @@ function pmpro_ml_cleanup_expired_tokens() {
 	}
 }
 add_action( 'pmpro_schedule_quarter_hourly', 'pmpro_ml_cleanup_expired_tokens' );
+
+/**
+ * Don't log login link emails.
+ *
+ * The email body holds a working login token, and the PMPro email log can be read by
+ * any user with the pmpro_reports capability, not just admins.
+ *
+ * Runs late so a site that logs every email (a `__return_true` callback) can't turn it back on.
+ *
+ * @since 1.0.5
+ *
+ * @param bool  $should_log Whether to log this email.
+ * @param array $email_data Basic email data, including the template slug.
+ * @return bool
+ */
+function pmpro_ml_should_log_email( $should_log, $email_data ) {
+	if ( ! empty( $email_data['template'] ) && 'login_link' === $email_data['template'] ) {
+		return false;
+	}
+	return $should_log;
+}
+add_filter( 'pmpro_should_log_email', 'pmpro_ml_should_log_email', 99, 2 );
+
+/**
+ * Ignore the To, CC and BCC template settings for login link emails.
+ *
+ * A login link logs in whoever opens it, so it should only ever go to the account it is for.
+ *
+ * @since 1.0.5
+ *
+ * @return string An empty string, so PMPro sends to the account owner only.
+ */
+function pmpro_ml_ignore_login_link_recipients() {
+	return '';
+}
+add_filter( 'pre_option_pmpro_email_login_link_to', 'pmpro_ml_ignore_login_link_recipients' );
+add_filter( 'pre_option_pmpro_email_login_link_cc', 'pmpro_ml_ignore_login_link_recipients' );
+add_filter( 'pre_option_pmpro_email_login_link_bcc', 'pmpro_ml_ignore_login_link_recipients' );
+
+/**
+ * Only let administrators save the Login Link email template.
+ *
+ * Other roles with the pmpro_emailtemplates capability could otherwise edit the body
+ * to send the login link somewhere else (for example, in an image URL).
+ *
+ * This assumes PMPro's save_template_data AJAX request is the only way to save
+ * email templates. If PMPro adds another way, this check will need to cover it too.
+ *
+ * @since 1.0.5
+ *
+ * @return void
+ */
+function pmpro_ml_restrict_login_link_template_save() {
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only denies the request; PMPro checks the nonce before saving.
+	$template = isset( $_REQUEST['template'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['template'] ) ) : '';
+	if ( 'login_link' === $template && ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'Only administrators can edit the Login Link email template.', 'pmpro-magic-login' ) );
+	}
+}
+add_action( 'wp_ajax_pmpro_email_templates_save_template_data', 'pmpro_ml_restrict_login_link_template_save', 1 );
