@@ -284,9 +284,10 @@ function pmpro_ml_process_form_submission() {
 }
 
 /**
- * Generate a 30-character HMAC-SHA256 login token and store it in user meta.
+ * Generate a 30-character HMAC-SHA256 login token and store its hash in user meta.
  *
  * @since 1.0
+ * @since 1.0.5 Only a SHA-256 hash of the token is stored, so the stored value can't be used to log in.
  *
  * @param int $user_id WordPress user ID.
  * @return string The generated token, or empty string on failure.
@@ -300,7 +301,7 @@ function pmpro_login_generate_login_token( $user_id ) {
 	$login_token   = substr( hash_hmac( 'sha256', $code, (string) $user_id ), 0, 30 );
 	$login_expires = time() + ( 15 * MINUTE_IN_SECONDS );
 
-	update_user_meta( $user_id, 'pmpro_magic_login_token', $login_token );
+	update_user_meta( $user_id, 'pmpro_magic_login_token', hash( 'sha256', $login_token ) );
 	update_user_meta( $user_id, 'pmpro_magic_login_expires', $login_expires );
 
 	return $login_token;
@@ -349,9 +350,12 @@ function pmpro_ml_authenticate_via_token() {
 		wp_die( esc_html__( 'Invalid login link.', 'pmpro-magic-login' ), '', array( 'response' => 403 ) );
 	}
 
+	// Only a hash of the token is stored, so look the user up by the hash.
+	$token_hash = hash( 'sha256', $token );
+
 	$user_query = new WP_User_Query( array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key,WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- querying by indexed token meta is required for token-based auth.
 		'meta_key'    => 'pmpro_magic_login_token', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-		'meta_value'  => $token, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		'meta_value'  => $token_hash, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 		'number'      => 1,
 		'count_total' => false,
 	) );
@@ -364,8 +368,8 @@ function pmpro_ml_authenticate_via_token() {
 	$user    = $users[0];
 	$user_id = $user->ID;
 
-	// Confirm the stored token matches exactly. The database comparison may ignore case or trailing spaces.
-	if ( ! hash_equals( (string) get_user_meta( $user_id, 'pmpro_magic_login_token', true ), $token ) ) {
+	// Confirm the stored hash matches exactly. The database comparison may ignore case or trailing spaces.
+	if ( ! hash_equals( (string) get_user_meta( $user_id, 'pmpro_magic_login_token', true ), $token_hash ) ) {
 		wp_die( esc_html__( 'Invalid login link.', 'pmpro-magic-login' ), '', array( 'response' => 403 ) );
 	}
 
@@ -649,3 +653,37 @@ function pmpro_ml_restrict_login_link_template_save() {
 	}
 }
 add_action( 'wp_ajax_pmpro_email_templates_save_template_data', 'pmpro_ml_restrict_login_link_template_save', 1 );
+
+/**
+ * Put the login link into the email body, then take it out of the email variables.
+ *
+ * PMPro adds the email header and footer after this runs, then fills in variables
+ * again. With the login link no longer available as a variable, only the Login Link
+ * template body (which only administrators can edit) can include it. In the header
+ * and footer, the variable shows the regular login page URL, as in every other email.
+ *
+ * @since 1.0.5
+ *
+ * @param PMProEmail $email The email being sent.
+ * @return PMProEmail
+ */
+function pmpro_ml_limit_login_link_to_email_body( $email ) {
+	if ( empty( $email->template ) || 'login_link' !== $email->template || ! is_array( $email->data ) || empty( $email->data['login_link'] ) ) {
+		return $email;
+	}
+
+	// PMPro has already filled in !!login_link!! in the body. Fill in {{ login_link }} here too.
+	$login_link  = $email->data['login_link'];
+	$email->body = preg_replace_callback(
+		'/\{\{\s*login_link\s*\}\}/',
+		function () use ( $login_link ) {
+			return $login_link;
+		},
+		$email->body
+	);
+
+	$email->data['login_link'] = ! empty( $email->data['login_url'] ) ? $email->data['login_url'] : wp_login_url();
+
+	return $email;
+}
+add_filter( 'pmpro_email_filter', 'pmpro_ml_limit_login_link_to_email_body' );
