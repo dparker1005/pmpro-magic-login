@@ -687,3 +687,23 @@ function pmpro_ml_limit_login_link_to_email_body( $email ) {
 	return $email;
 }
 add_filter( 'pmpro_email_filter', 'pmpro_ml_limit_login_link_to_email_body' );
+
+/**
+ * Mark the login link user meta as protected.
+ *
+ * WordPress, PMPro and other plugins check this before showing or editing a user's meta.
+ *
+ * @since 1.0.5
+ *
+ * @param bool   $protected Whether the meta key is protected.
+ * @param string $meta_key  The meta key.
+ * @param string $meta_type The type of object the meta is for, such as post or user.
+ * @return bool
+ */
+function pmpro_ml_is_protected_meta( $protected, $meta_key, $meta_type ) {
+	if ( 'user' === $meta_type && in_array( $meta_key, array( 'pmpro_magic_login_token', 'pmpro_magic_login_expires', 'pmpro_magic_login_browser' ), true ) ) {
+		return true;
+	}
+	return $protected;
+}
+add_filter( 'is_protected_meta', 'pmpro_ml_is_protected_meta', 10, 3 );
