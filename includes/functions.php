@@ -684,6 +684,9 @@ function pmpro_ml_limit_login_link_to_email_body( $email ) {
 
 	$email->data['login_link'] = ! empty( $email->data['login_url'] ) ? $email->data['login_url'] : wp_login_url();
 
+	// PMPro has also already filled in !!login_link!! in the subject. Keep the login link out of the subject.
+	$email->subject = str_replace( $login_link, $email->data['login_link'], $email->subject );
+
 	return $email;
 }
 add_filter( 'pmpro_email_filter', 'pmpro_ml_limit_login_link_to_email_body' );
@@ -691,7 +694,8 @@ add_filter( 'pmpro_email_filter', 'pmpro_ml_limit_login_link_to_email_body' );
 /**
  * Mark the login link user meta as protected.
  *
- * WordPress, PMPro and other plugins check this before showing or editing a user's meta.
+ * WordPress and some plugins check this before showing or editing a user's meta.
+ * PMPro's email variables don't, which is why only a hash of the token is stored.
  *
  * @since 1.0.5
  *
