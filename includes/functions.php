@@ -711,3 +711,28 @@ function pmpro_ml_is_protected_meta( $protected, $meta_key, $meta_type ) {
 	return $protected;
 }
 add_filter( 'is_protected_meta', 'pmpro_ml_is_protected_meta', 10, 3 );
+
+/**
+ * Reset the Login Link email template once when updating to 1.0.5.
+ *
+ * Before 1.0.5, any role that could edit email templates could save the Login Link
+ * template's subject, body and recipients. Those saved settings are removed so the
+ * email goes back to its defaults. Administrators can customize it again.
+ *
+ * @since 1.0.5
+ *
+ * @return void
+ */
+function pmpro_ml_reset_login_link_template() {
+	if ( get_option( 'pmpro_magic_login_template_reset' ) ) {
+		return;
+	}
+
+	foreach ( array( 'subject', 'body', 'to', 'cc', 'bcc' ) as $setting ) {
+		delete_option( 'pmpro_email_login_link_' . $setting );
+	}
+	delete_transient( 'pmproet_login_link' );
+
+	update_option( 'pmpro_magic_login_template_reset', 1 );
+}
+add_action( 'init', 'pmpro_ml_reset_login_link_template' );
